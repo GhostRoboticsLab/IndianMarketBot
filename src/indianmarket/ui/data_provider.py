@@ -144,6 +144,106 @@ def get_equity_curve(limit: int = 90) -> list[tuple[datetime, float]]:
     return [(ts, float(total)) for ts, total in rows]
 
 
+def get_allocation() -> dict[str, float]:
+    """Return {sector_or_cash: INR value} for the allocation widget."""
+    from ..sectors import sector_of
+    with with_connection(read_only=True) as conn:
+        pos_rows = conn.execute(
+            "SELECT p.ticker, p.qty, "
+            "(SELECT close FROM prices WHERE ticker = p.ticker "
+            " ORDER BY ts DESC LIMIT 1) AS last_close, "
+            "p.entry_price FROM positions p",
+        ).fetchall()
+        cash_row = conn.execute(
+            "SELECT value FROM metadata WHERE key = 'paper_cash'",
+        ).fetchone()
+    cash = float(_safe_json(cash_row[0])) if cash_row else 0.0
+    out: dict[str, float] = {"Cash": cash}
+    for ticker, qty, last_close, entry_px in pos_rows:
+        px = float(last_close) if last_close is not None else float(entry_px)
+        val = qty * px
+        sector = sector_of(ticker)
+        out[sector] = out.get(sector, 0.0) + val
+    return out
+
+
+def get_recent_prices(ticker: str, limit: int = 30) -> list[float]:
+    """Last N close prices for `ticker`, oldest first (for a sparkline)."""
+    with with_connection(read_only=True) as conn:
+        rows = conn.execute(
+            "SELECT close FROM prices WHERE ticker = ? "
+            "ORDER BY ts DESC LIMIT ?", (ticker, limit),
+        ).fetchall()
+    return [float(r[0]) for r in reversed(rows) if r[0] is not None]
+
+
+def get_drawdown_series(limit: int = 90) -> list[tuple[datetime, float, float]]:
+    """Return (ts, total, drawdown_pct) per equity row. Drawdown is negative
+    when underwater. Useful for the chart's secondary axis."""
+    with with_connection(read_only=True) as conn:
+        rows = conn.execute(
+            "SELECT ts, total FROM equity_history "
+            "ORDER BY ts DESC LIMIT ?", (limit,),
+        ).fetchall()
+    rows.reverse()
+    out = []
+    peak = 0.0
+    for ts, total in rows:
+        total_f = float(total)
+        peak = max(peak, total_f)
+        dd = ((total_f - peak) / peak * 100) if peak > 0 else 0.0
+        out.append((ts, total_f, dd))
+    return out
+
+
+def get_trade_markers(limit: int = 50) -> list[tuple[datetime, str, float]]:
+    """Return (exit_ts, ticker, pnl_pct) for recent trades. The chart uses
+    these to overlay ▲/▼ markers on the equity curve."""
+    with with_connection(read_only=True) as conn:
+        rows = conn.execute(
+            "SELECT exit_ts, ticker, pnl_pct FROM trades "
+            "ORDER BY exit_ts DESC LIMIT ?", (limit,),
+        ).fetchall()
+    rows.reverse()
+    return [(ts, t, float(pnl)) for ts, t, pnl in rows]
+
+
+def get_index_quotes() -> dict[str, float | None]:
+    """Latest closes for Nifty 50, Bank Nifty, FX, VIX — feeds the header
+    scroller. Reads from the `prices` table (the daemon's responsibility to
+    keep fresh) and falls back to `metadata` for FX/VIX (those are stored
+    there by the FIRE/EOD jobs)."""
+    from ..universe import EUR_INR, INDIA_VIX, NIFTY_INDEX, USD_INR
+    out: dict[str, float | None] = {
+        "Nifty50": None, "BankNifty": None,
+        "EURINR": None, "USDINR": None, "VIX": None,
+    }
+    with with_connection(read_only=True) as conn:
+        for ticker, key in (
+            (NIFTY_INDEX, "Nifty50"), ("^NSEBANK", "BankNifty"),
+            (EUR_INR, "EURINR"), (USD_INR, "USDINR"),
+            (INDIA_VIX, "VIX"),
+        ):
+            row = conn.execute(
+                "SELECT close FROM prices WHERE ticker = ? "
+                "ORDER BY ts DESC LIMIT 1", (ticker,),
+            ).fetchone()
+            if row and row[0] is not None:
+                out[key] = float(row[0])
+
+        # Metadata fallback for FX (set by FIRE job) + VIX (set by EOD scan)
+        for meta_key, out_key in (("fx_eur_inr", "EURINR"), ("vix_value", "VIX")):
+            if out[out_key] is None:
+                m = conn.execute(
+                    "SELECT value FROM metadata WHERE key = ?", (meta_key,),
+                ).fetchone()
+                if m:
+                    val = _safe_json(m[0])
+                    if isinstance(val, (int, float)):
+                        out[out_key] = float(val)
+    return out
+
+
 def get_regime() -> dict[str, Any]:
     """Best-effort regime/breadth snapshot from metadata; daemon stamps these."""
     with with_connection(read_only=True) as conn:
