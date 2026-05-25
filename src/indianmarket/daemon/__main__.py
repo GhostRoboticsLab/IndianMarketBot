@@ -1,10 +1,13 @@
-"""Placeholder for `imbot-daemon`. Real implementation lands in commit C10."""
+"""`imbot-daemon` — entry point."""
 
 from __future__ import annotations
 
+import asyncio
+
 
 def main() -> int:
-    print("indianmarket daemon — coming online in C10.")
+    from .runner import run
+    asyncio.run(run())
     return 0
 
 
