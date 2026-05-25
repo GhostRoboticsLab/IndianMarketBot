@@ -2,60 +2,79 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Setup & Run
-
-All Python scripts live in `Src/` and share one virtualenv at `Src/venv`. Top-level `requirements.txt` is the canonical dep list.
+## Setup & run
 
 ```bash
-# from repo root
-source Src/venv/bin/activate
-pip install -r requirements.txt
-
-# unified menu
-python Src/launcher.py
-
-# or run any bot standalone
-python Src/<script>.py
+python3.11 -m venv venv && source venv/bin/activate
+pip install -e ".[dev]"
+pytest -q                      # 69 tests, ~1s
 ```
 
-`paper_trader.py` now uses a script-relative `STATE_FILE` path, so it no longer matters which cwd you launch from. The `yfinance.cache` file is still relative — it lands wherever you launched from.
+Three console scripts ship:
+- `imbot` — Typer CLI (`imbot fire`, `imbot backtest swing`, `imbot ui`, `imbot menu`, etc.)
+- `imbot-daemon` — long-running asyncio scheduler
+- `imbot-ui` — Textual dashboard
 
-There are no tests, no linter config, and no build step — every script is run directly.
+State lives in a single DuckDB file at `~/.imbot/state.duckdb` (override via `IMBOT_HOME`).
 
 ## Architecture
 
-This is a collection of **independent CLI bots** for SIP-style investing in Indian equities (NSE) from the perspective of a Euro-resident. They are not a library; there's no shared module. Each script duplicates boilerplate (FX fetch, `SuppressOutput` context manager, Rich UI panels). When changing shared behavior (e.g., a new safety filter), update each bot — there is no single source of truth.
+```
+core/              pure strategy library (no I/O, no Rich, no yfinance)
+data/              the only place that touches yfinance + DuckDB
+daemon/            asyncio + APScheduler + 8 cron jobs
+ui/                Textual TUI, read-only DuckDB, refreshes every 2-10s
+cli/commands/      Typer subcommands — presentation + I/O only
+optimize/          cartesian-product param sweeps over SwingBacktestConfig
+```
 
-### The three strategies (from `Docs/FIRE_Strategies_40k_SIP.md`)
+The contract is: **`core/` must be importable without side effects, no `print`, no `yfinance`, no `rich`.** A future pre-commit hook should enforce this (planned in C15).
 
-The bots collectively implement a framework documented in `Docs/`:
+## Data layer
 
-- **Route 1 — Dividend Snowball:** `dividend_bot.py` (live screener) + `backtest.py` (historical simulator). Core (40%) in dividend ETFs + ITC; Satellite (60%) in high-yield stocks gated by PE > 0, payout < 95%, and **price > 200-DMA** (the v3.0 momentum filter that eliminates value traps).
-- **Route 2 + 3 hybrid — Index + Momentum:** `fire_builder_bot.py` (live) + `swing_backtest.py` (backtest, v4.0). Allocation flips with Nifty 50 regime: bull → 40/60 Core/Alpha, bear → 80/20. Alpha picks rank by 6-month momentum, must be > 200-DMA and within 20% of 52-week high.
-- **Swing trading:** `swing_trade_bot.py` (live EOD scanner, 15-day holds) and `paper_trader.py` (continuous live paper-trading loop with persisted virtual account).
+- `data/yahoo.py` — the *only* yfinance importer. Sync + async wrappers, 10s timeout, 3 retries with exponential backoff. Fault-injection via `IMBOT_YAHOO_FAULT_INJECT=hang|raise`.
+- `data/store.py` — DuckDB writer (threading.Lock + asyncio.Lock) + read-only opener (DuckDB MVCC makes parallel reads cheap). Schema bootstrap is idempotent.
+- `data/market_calendar.py` — NSE 09:15–15:30 IST + holiday set. `@requires_market_open` decorator gates every decision-making daemon job.
+- `data/cache.py` — in-memory TTL cache for sync callers; the DuckDB `prices` table is the persistent cache.
 
-### Shared design conventions
+## Daemon
 
-- **Universes are hardcoded** as `UNIVERSE` / `ALPHA_CANDIDATES` / `CORE_TICKERS` lists at the top of each file. To change tradable tickers, edit the list in each bot that needs it.
-- **Market regime gate:** most bots check `^NSEI` vs its SMA-20/50/200 before authorizing any aggressive position. Removing this gate is what turns a defensive bot into a value-trap machine — be very careful editing the regime logic.
-- **FX:** all live bots call `fetch_fx_rates()` (USD/INR, EUR/INR) with hardcoded fallbacks (83/90). The backtests reindex an EUR/INR history series for accurate per-month conversion of EUR SIP → INR.
-- **Rich UI:** every bot renders Panels + Tables via the `rich` library; `SuppressOutput` is used to silence `yfinance`'s noisy stdout during live status spinners.
-- **Reinvestment (DRIP):** backtests credit dividends to `cash_inr` and roll the cash into the next SIP day rather than holding it. XIRR (via `pyxirr`) is the headline return metric, not CAGR.
+`imbot daemon` runs `APScheduler.AsyncIOScheduler` with 8 jobs (see README "Daemon jobs" table). Single asyncio process. SIGTERM/SIGINT gracefully stops the scheduler, waits 5s, writes a "daemon stopping" event, exits 0.
 
-### Backtester internals (`backtest.py`, `swing_backtest.py`)
+**Seven legacy bugs are fixed in the daemon**:
+1. Monthly SIP refill (no more underinvestment drift)
+2. NSE-hours gating on decisions (legacy gated display only)
+3. Atomic writes (DuckDB transactions replace JSON file)
+4. yfinance timeouts (UI no longer freezes on Yahoo lag)
+5. Time-stop fires on winners too (no more runaway positions stuck open)
+6. `atr_at_entry NOT NULL` (no silent skipping of trailing-stop updates)
+7. Retry/backoff on transient Yahoo failures
 
-Both follow the same shape: download history with a 1-year buffer (so 200-DMA and 52-week-high are valid from day one of the test window), iterate every trading day from `^NSEI`'s calendar, apply regime + entry logic on the last trading day of each month (for SIP bots) or every day (for swing). Position sizing in `swing_backtest.py` uses **ATR-based 1%-risk sizing** (the v4.0 "institutional math" upgrade): `qty = (equity * 0.01) / (2.5 * ATR)`, capped at 20% of equity per position.
+## UI
 
-### `optimize.py` / `optimize2.py`
+`imbot ui` opens a Textual app with 6 widgets in a 3×2 grid. Read-only DuckDB connection per query. textual-plotext for the equity chart with sparkline fallback.
 
-These are **parameter-sweep scripts**, not user-facing tools — they print plaintext results for grid searches (trailing-stop %, breakout condition, RSI threshold, R:R) used to tune the swing strategy. They have no Rich UI and no prompts; just `python optimize.py` and read stdout.
+The daemon and UI are intentionally **separate processes** sharing one DuckDB file (DuckDB MVCC allows unlimited concurrent readers against a single writer). A TUI crash never kills the daemon.
 
-### `paper_trader.py`
+## Config
 
-Long-running continuous loop that ticks during NSE hours (uses `pytz` for `Asia/Kolkata`). Persists state to `virtual_account_state.json` between runs — deleting that file resets the ₹10,00,000 virtual account. State includes `cash`, `positions`, `history`, `logs`, `equity_history`, `bot_thoughts` (a rolling 10-entry list of the bot's reasoning shown in the TUI).
+`config/default.toml` is the source of truth. Override via:
+1. `~/.imbot/config.toml` (same TOML schema)
+2. `IMBOT_*` env vars with double-underscore for nested keys: `IMBOT_RISK__MAX_POSITIONS=5`
+
+Universes (which tickers each bot scans) live in `src/indianmarket/universe.py` — a single source of truth that replaces the 5 duplicated lists in the old code.
+
+## Testing
+
+- 69 tests at `src/indianmarket/tests/`
+- Tests use `IMBOT_HOME` override + `tmp_path` to isolate per-test DuckDB files
+- One golden value (`test_rsi_golden_value`) pins indicator semantics — bump intentionally if changed
 
 ## Things to know before editing
 
-- **`yfinance` is flaky.** Every network call is wrapped in `try/except: pass` with sensible fallbacks. Don't "improve" this by raising — silent degradation is intentional so a single failing ticker doesn't kill the whole screen.
-- **All monetary defaults are in EUR** (the user invests from Europe). The "₹40,000 SIP" framing in `Docs/FIRE_Strategies_40k_SIP.md` is illustrative; the actual prompts default to €500/month.
-- **No CI, no formatters.** Match existing style (4-space indent, Rich-heavy output, f-strings everywhere).
+- **`core/` purity**. Adding `print` / `import rich` / `import yfinance` to anything under `core/` will eventually break the daemon (which expects pure functions) and the tests (which run without network). Hold the line.
+- **DuckDB writer lock**. Never `await` while holding a write connection — it serializes the whole daemon. Keep transactions small.
+- **yfinance is flaky**. `data.yahoo` returns `None` on terminal failure; callers must handle it. Don't "improve" by raising — silent degradation is intentional.
+- **NSE holidays expire**. The hardcoded list in `market_calendar.py` covers 2024-2026; extend yearly.
+- **Survivorship bias** in `universe.py` ticker lists is a known limitation, deliberately not fixed in v1 (needs point-in-time index membership data).
+- **No broker integration**. Bots emit signals; execution is the user's job. Future broker module reads from the `signals` table.
