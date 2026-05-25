@@ -1,10 +1,11 @@
-"""Placeholder for `imbot-ui`. Textual app lands in commit C11."""
+"""`imbot-ui` — launch the Textual dashboard."""
 
 from __future__ import annotations
 
 
 def main() -> int:
-    print("indianmarket UI — coming online in C11.")
+    from .app import run_app
+    run_app()
     return 0
 
 

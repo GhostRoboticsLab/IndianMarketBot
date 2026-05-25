@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from .commands import backtest, daemon, db, dividend, fire, optimize, project, swing
+from .commands import backtest, daemon, db, dividend, fire, optimize, project, swing, ui
 
 
 app = typer.Typer(
@@ -21,6 +21,7 @@ app.add_typer(project.app, name="project", help="Forward F.I.R.E. projector.")
 app.add_typer(backtest.app, name="backtest", help="Historical backtests (dividend / swing).")
 app.add_typer(optimize.app, name="optimize", help="Grid-search swing strategy parameters.")
 app.add_typer(daemon.app, name="daemon", help="Run the long-running scheduler (prices/signals/paper/SIP).")
+app.add_typer(ui.app, name="ui", help="Launch the Textual live dashboard.")
 app.add_typer(db.app, name="db", help="DuckDB store: init, inspect, migrate.")
 
 
