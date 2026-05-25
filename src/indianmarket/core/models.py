@@ -130,8 +130,11 @@ class SwingBacktestConfig:
     risk_per_trade_pct: float = 0.01
     max_capital_per_trade_pct: float = 0.20
     time_stop_days: int = 20
-    tax_slippage_pct: float = 0.002
+    tax_slippage_pct: float = 0.002          # legacy flat — set to 0 to use cost model
+    use_cost_model: bool = True              # use core.costs (Indian fee stack)
     atr_multiplier: float = 2.5
     breadth_window: int = 50
     breadth_threshold: float = 0.40
     min_score: int = 4
+    max_sector_pct: float = 0.30             # correlation/sector cap
+    vix_block_threshold: float = 25.0        # India VIX gate (None disables)

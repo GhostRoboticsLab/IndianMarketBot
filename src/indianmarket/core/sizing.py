@@ -7,11 +7,16 @@ duplicated between:
     legacy/fire_builder_bot.py:106-111
     legacy/dividend_bot.py:102-104
     legacy/backtest.py:142-147
+
+Also exposes `check_sector_exposure` for correlation-aware sizing — refuses
+new entries that would push net exposure to a single sector above a cap,
+so we don't dump 1% risk on three correlated bank stocks.
 """
 
 from __future__ import annotations
 
 from .models import Allocation, Regime
+from ..sectors import sector_of
 
 
 def allocation_split(
@@ -66,3 +71,48 @@ def apply_position_sizing(
         optimal_qty = int(capital_cap // price)
 
     return max(optimal_qty, 0)
+
+
+def check_sector_exposure(
+    ticker: str,
+    *,
+    proposed_cost: float,
+    equity: float,
+    open_positions: dict[str, float],
+    max_sector_pct: float = 0.30,
+) -> tuple[bool, str]:
+    """Return (allow, reason). Allow iff adding `proposed_cost` to `ticker`'s
+    sector would keep that sector ≤ `max_sector_pct` of `equity`.
+
+    `open_positions` maps ticker → current INR market value of that position.
+    """
+    if equity <= 0:
+        return False, "non-positive equity"
+    target_sector = sector_of(ticker)
+    existing_in_sector = sum(
+        val for tk, val in open_positions.items() if sector_of(tk) == target_sector
+    )
+    projected = existing_in_sector + proposed_cost
+    cap = equity * max_sector_pct
+    if projected > cap:
+        pct = (projected / equity) * 100
+        return False, (
+            f"sector cap: {target_sector} would be {pct:.1f}% of equity "
+            f"(cap {max_sector_pct * 100:.0f}%)"
+        )
+    return True, target_sector
+
+
+def sector_exposure(
+    open_positions: dict[str, float],
+) -> dict[str, float]:
+    """Aggregate {ticker: INR value} into {sector: INR value}.
+
+    Convenience for the UI allocation donut. Buckets unknown tickers into
+    'Unclassified'.
+    """
+    out: dict[str, float] = {}
+    for tk, val in open_positions.items():
+        s = sector_of(tk)
+        out[s] = out.get(s, 0.0) + val
+    return out

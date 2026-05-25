@@ -22,9 +22,13 @@ TAX_SLIPPAGE_PCT = 0.002
 SWING_MIN_SCORE = 4
 SWING_MAX_RISK_PCT = 0.15           # skip setups where stop > 15% from entry
 
-# Regime / breadth
+# Regime / breadth / volatility
 BREADTH_THRESHOLD = 0.40            # >40% of universe above 50-DMA for bull breadth
 BREADTH_WINDOW = 50
+VIX_BLOCK_THRESHOLD = 25.0          # India VIX above this -> no new entries
+
+# Correlation / sector caps
+MAX_SECTOR_PCT = 0.30               # max net exposure to a single sector
 
 # Allocation (bull / bear core-alpha split)
 BULL_CORE_PCT, BULL_ALPHA_PCT = 0.40, 0.60

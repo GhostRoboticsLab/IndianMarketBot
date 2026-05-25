@@ -18,6 +18,7 @@ from typing import Mapping
 
 import pandas as pd
 
+from .costs import buy_cost, sell_cost
 from .indicators import atr as atr_fn
 from .indicators import precalc_technicals, sma
 from .models import (
@@ -27,7 +28,7 @@ from .models import (
     Trade,
 )
 from .regime import market_breadth, nifty_regime
-from .sizing import allocation_split, apply_position_sizing
+from .sizing import allocation_split, apply_position_sizing, check_sector_exposure
 
 try:
     from pyxirr import xirr as _xirr
@@ -314,7 +315,10 @@ def run_swing_backtest(
 
             revenue = pos.qty * sell_price
             cost_basis = pos.qty * pos.entry_price
-            tax = (revenue + cost_basis) * (cfg.tax_slippage_pct / 2)
+            if cfg.use_cost_model:
+                tax = sell_cost(revenue).total
+            else:
+                tax = (revenue + cost_basis) * (cfg.tax_slippage_pct / 2)
             net = revenue - tax
             profit = net - cost_basis
             pnl_pct = (profit / cost_basis) * 100 if cost_basis else 0.0
@@ -348,6 +352,13 @@ def run_swing_backtest(
         setups = _score_swing_entries(tech, day, cfg)
         setups.sort(key=lambda s: s[1], reverse=True)
 
+        # Per-ticker mark-to-market for the correlation/sector check
+        open_mtm: dict[str, float] = {}
+        for t, pos in open_positions.items():
+            px = tech[t]["Close"].asof(day) if t in tech else pos.entry_price
+            if pd.notna(px):
+                open_mtm[t] = pos.qty * float(px)
+
         for setup in setups:
             if len(open_positions) >= cfg.max_positions:
                 break
@@ -364,13 +375,25 @@ def run_swing_backtest(
                 continue
 
             cost = qty * price
-            buy_tax = cost * (cfg.tax_slippage_pct / 2)
+            # Sector / correlation cap
+            allow, _reason = check_sector_exposure(
+                t, proposed_cost=cost, equity=equity,
+                open_positions=open_mtm, max_sector_pct=cfg.max_sector_pct,
+            )
+            if not allow:
+                continue
+
+            if cfg.use_cost_model:
+                buy_tax = buy_cost(cost).total
+            else:
+                buy_tax = cost * (cfg.tax_slippage_pct / 2)
             if cash < cost + buy_tax:
                 continue
             cash -= (cost + buy_tax)
             open_positions[t] = _OpenPos(
                 qty=qty, entry_price=price, entry_date=day, stop_loss=stop_loss, days_held=0,
             )
+            open_mtm[t] = cost
 
     # Close any remaining positions at last price
     last_day = backtest_dates[-1]
@@ -379,7 +402,10 @@ def run_swing_backtest(
         final_price = float(tech[t]["Close"].iloc[-1])
         revenue = pos.qty * final_price
         cost_basis = pos.qty * pos.entry_price
-        tax = (revenue + cost_basis) * (cfg.tax_slippage_pct / 2)
+        if cfg.use_cost_model:
+            tax = sell_cost(revenue).total
+        else:
+            tax = (revenue + cost_basis) * (cfg.tax_slippage_pct / 2)
         net = revenue - tax
         profit = net - cost_basis
         pnl_pct = (profit / cost_basis) * 100 if cost_basis else 0.0

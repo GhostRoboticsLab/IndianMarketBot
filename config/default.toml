@@ -24,6 +24,10 @@ max_risk_pct = 0.15                  # skip setups where stop is >15% from entry
 [regime]
 breadth_threshold = 0.40             # >40% of universe above 50-DMA for bull breadth
 breadth_window = 50
+vix_block_threshold = 25.0           # India VIX above this -> refuse new entries
+
+[risk_correlation]
+max_sector_pct = 0.30                # max net exposure to any one sector
 
 [allocation]
 # Bull / bear allocation splits (core ETFs vs alpha picks)

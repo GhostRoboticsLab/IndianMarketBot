@@ -12,6 +12,7 @@ from __future__ import annotations
 
 # Index / FX helpers
 NIFTY_INDEX = "^NSEI"
+INDIA_VIX = "^INDIAVIX"      # NSE volatility index, gate for new entries
 EUR_INR = "EURINR=X"
 USD_INR = "USDINR=X"
 

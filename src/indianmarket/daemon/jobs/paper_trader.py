@@ -21,14 +21,15 @@ import logging
 from datetime import datetime, timezone
 
 from ...config import load_config
+from ...core.costs import buy_cost
 from ...core.indicators import atr as atr_fn
-from ...core.regime import market_breadth, nifty_regime
-from ...core.sizing import apply_position_sizing
+from ...core.regime import market_breadth, nifty_regime, vix_gate
+from ...core.sizing import apply_position_sizing, check_sector_exposure
 from ...core.swing import swing_setup
 from ...data import yahoo
 from ...data.market_calendar import requires_market_open
 from ...data.store import get_metadata, set_metadata, with_async_connection
-from ...universe import FNO_UNIVERSE, NIFTY_INDEX
+from ...universe import FNO_UNIVERSE, INDIA_VIX, NIFTY_INDEX
 
 
 log = logging.getLogger("indianmarket.jobs.paper")
@@ -84,9 +85,10 @@ async def tick() -> None:
                 exit_reason = "Time stop"
 
             if exit_reason:
+                from ...core.costs import sell_cost
                 revenue = qty * close
                 cost_basis = qty * entry_px
-                tax = (revenue + cost_basis) * (cfg["execution"]["tax_slippage_pct"] / 2)
+                tax = sell_cost(revenue).total
                 net = revenue - tax
                 profit = net - cost_basis
                 pnl_pct = (profit / cost_basis * 100) if cost_basis else 0.0
@@ -126,6 +128,8 @@ async def eod_scan() -> None:
     """End-of-day: scan for swing setups, enter top-N respecting limits."""
     cfg = load_config()
     risk = cfg["risk"]
+    regime_cfg = cfg.get("regime", {})
+    corr_cfg = cfg.get("risk_correlation", {})
 
     nifty = await yahoo.fetch_history_async(NIFTY_INDEX, period="6mo")
     if nifty is None or nifty.empty:
@@ -135,6 +139,27 @@ async def eod_scan() -> None:
     regime = nifty_regime(nifty["Close"], dma_window=20)
     if regime == "bear":
         log.info("paper_trader.eod_scan: bear regime, no new entries")
+        return
+
+    # India VIX gate — refuse entries if vol is elevated
+    vix_hist = await yahoo.fetch_history_async(INDIA_VIX, period="5d")
+    vix_value = None
+    if vix_hist is not None and not vix_hist.empty:
+        vix_value = float(vix_hist["Close"].iloc[-1])
+    allow_vix, vix_reason = vix_gate(
+        vix_value, threshold=regime_cfg.get("vix_block_threshold", 25.0),
+    )
+    set_metadata("vix_value", vix_value)
+    set_metadata("vix_reason", vix_reason)
+    if not allow_vix:
+        log.info("paper_trader.eod_scan: VIX gate blocked entries (%s)", vix_reason)
+        async with with_async_connection() as conn:
+            conn.execute(
+                "INSERT INTO events (ts, level, source, message, payload) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (datetime.now(timezone.utc), "WARN", "paper_trader",
+                 f"No new entries — {vix_reason}", "{}"),
+            )
         return
 
     # Build breadth panel
@@ -181,6 +206,9 @@ async def eod_scan() -> None:
             "SELECT ticker, qty FROM positions").fetchall()
     equity = cash + sum(qty * quotes.get(t, 0.0) for t, qty in rows)
 
+    open_mtm = {t: qty * quotes.get(t, 0.0) for t, qty in rows}
+    max_sector_pct = corr_cfg.get("max_sector_pct", 0.30)
+
     async with with_async_connection() as conn:
         for s in setups:
             if n_open >= risk["max_positions"]:
@@ -193,10 +221,24 @@ async def eod_scan() -> None:
             if qty <= 0:
                 continue
             cost = qty * s.price
-            buy_tax = cost * (cfg["execution"]["tax_slippage_pct"] / 2)
+            # Sector / correlation cap
+            allow_sector, sector_reason = check_sector_exposure(
+                s.ticker, proposed_cost=cost, equity=equity,
+                open_positions=open_mtm, max_sector_pct=max_sector_pct,
+            )
+            if not allow_sector:
+                conn.execute(
+                    "INSERT INTO events (ts, level, source, message, payload) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (datetime.now(timezone.utc), "INFO", "paper_trader",
+                     f"Skipped {s.ticker} — {sector_reason}", "{}"),
+                )
+                continue
+            buy_tax = buy_cost(cost).total
             if cash < cost + buy_tax:
                 continue
             cash -= (cost + buy_tax)
+            open_mtm[s.ticker] = cost
             conn.execute(
                 "INSERT INTO positions (ticker, qty, entry_price, entry_ts, "
                 "stop_loss, atr_at_entry, days_held, high_water) "

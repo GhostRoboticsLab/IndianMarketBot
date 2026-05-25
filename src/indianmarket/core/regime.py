@@ -1,11 +1,11 @@
-"""Market regime detection (Nifty 200-DMA + universe breadth).
+"""Market regime detection.
 
-Replaces the regime checks scattered across:
-    legacy/backtest.py:138-140
-    legacy/fire_builder_bot.py:88-95
-    legacy/paper_trader.py:129-156
-    legacy/swing_backtest.py:150-170
-    legacy/swing_trade_bot.py:151-158
+Three orthogonal gates the entry layer should respect:
+  1. nifty_regime() — bull/bear from Nifty 50 vs N-DMA
+  2. market_breadth() — fraction of universe above its 50-DMA
+  3. vix_gate() — block new entries when volatility is elevated
+
+All three are pure: caller injects market data, we return booleans/strings.
 """
 
 from __future__ import annotations
@@ -70,3 +70,22 @@ def market_breadth(
         return True
     above = int((last_price[valid] > last_dma[valid]).sum())
     return bool((above / int(valid.sum())) >= threshold)
+
+
+def vix_gate(
+    vix_value: float | None,
+    *,
+    threshold: float = 25.0,
+) -> tuple[bool, str]:
+    """Return (allow_new_entries, reason).
+
+    India VIX above ~25 historically marks fear spikes where swing strategies
+    underperform (gap risk, wide bid-ask, chop). Above ~30 is panic.
+
+    `vix_value` of None (no live VIX) returns (True, "no_data") — fail-open.
+    """
+    if vix_value is None:
+        return True, "no_data"
+    if vix_value > threshold:
+        return False, f"VIX {vix_value:.1f} > {threshold:.0f} (volatility too high)"
+    return True, f"VIX {vix_value:.1f} (calm)"
