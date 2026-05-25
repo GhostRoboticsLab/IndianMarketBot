@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }} — Live</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>body{font-family:system-ui,sans-serif;background:#0e0f13;color:#dde}
+  body{padding:2rem;line-height:1.5}
+  h1{color:#f5d76e}a{color:#7cdfdf}</style>
+</head>
+<body>
+  <h1>🇮🇳 IndianMarketBot — live service</h1>
+  <p>REST + WebSocket are running. Full HTMX + Plotly dashboard lands in P5.</p>
+  <h3>Try these endpoints:</h3>
+  <ul>
+    <li><a href="/api/health">/api/health</a> — heartbeat</li>
+    <li><a href="/api/account">/api/account</a> — cash / equity / pnl</li>
+    <li><a href="/api/positions">/api/positions</a> — open paper positions</li>
+    <li><a href="/api/signals">/api/signals</a> — recent bot signals</li>
+    <li><a href="/api/equity">/api/equity</a> — equity curve</li>
+    <li><a href="/api/allocation">/api/allocation</a> — by sector</li>
+    <li><a href="/api/quotes">/api/quotes</a> — Nifty / FX / VIX</li>
+    <li><a href="/api/snapshot">/api/snapshot</a> — everything in one call</li>
+    <li><code>ws://&lt;host&gt;/live</code> — WebSocket push, 2s cadence</li>
+  </ul>
+  <p>Auth: set <code>IMBOT_AUTH_TOKEN</code> env var, then pass
+     <code>Authorization: Bearer &lt;token&gt;</code> on REST or
+     <code>?token=…</code> on WS.</p>
+</body>
+</html>
