@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from .commands import db, dividend, fire, project, swing
+from .commands import backtest, db, dividend, fire, optimize, project, swing
 
 
 app = typer.Typer(
@@ -18,6 +18,8 @@ app.add_typer(fire.app, name="fire", help="Monthly F.I.R.E. allocation screener.
 app.add_typer(dividend.app, name="dividend", help="High-yield dividend snowball screener.")
 app.add_typer(swing.app, name="swing", help="EOD swing-setup scanner.")
 app.add_typer(project.app, name="project", help="Forward F.I.R.E. projector.")
+app.add_typer(backtest.app, name="backtest", help="Historical backtests (dividend / swing).")
+app.add_typer(optimize.app, name="optimize", help="Grid-search swing strategy parameters.")
 app.add_typer(db.app, name="db", help="DuckDB store: init, inspect, migrate.")
 
 
