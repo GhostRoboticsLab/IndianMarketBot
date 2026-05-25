@@ -153,7 +153,7 @@ async def eod_scan() -> None:
         return
 
     # Current open + cash
-    async with with_async_connection(read_only=True) as conn:
+    async with with_async_connection() as conn:
         n_open = conn.execute("SELECT count(*) FROM positions").fetchone()[0]
         open_tickers = {r[0] for r in conn.execute(
             "SELECT ticker FROM positions").fetchall()}
@@ -176,7 +176,7 @@ async def eod_scan() -> None:
 
     # Compute equity for sizing (cash + MTM of positions)
     quotes = await yahoo.fetch_quotes_async(list(open_tickers)) if open_tickers else {}
-    async with with_async_connection(read_only=True) as conn:
+    async with with_async_connection() as conn:
         rows = conn.execute(
             "SELECT ticker, qty FROM positions").fetchall()
     equity = cash + sum(qty * quotes.get(t, 0.0) for t, qty in rows)
@@ -220,7 +220,7 @@ async def eod_scan() -> None:
 async def _update_equity_snapshot() -> None:
     """Append current equity to `equity_history`."""
     cash = float(get_metadata("paper_cash", default=0.0) or 0.0)
-    async with with_async_connection(read_only=True) as conn:
+    async with with_async_connection() as conn:
         rows = conn.execute(
             "SELECT ticker, qty, entry_price FROM positions").fetchall()
     invested = sum(qty * px for _, qty, px in rows)

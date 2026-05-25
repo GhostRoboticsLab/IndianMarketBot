@@ -86,21 +86,20 @@ def _ensure_db_exists(path: Path) -> None:
 def with_connection(*, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConnection]:
     """Open a DuckDB connection. Auto-closes on exit.
 
-    Read-only opens never block writers (DuckDB MVCC); writers serialize through
-    `_write_lock`. The DB file + schema are lazily created on first open so
-    callers never see "file does not exist" for read-only access.
+    The `read_only` flag is currently advisory: DuckDB caches a per-file
+    instance within a single process and rejects mixed read-only / read-write
+    opens against the same database. To keep tests (which exercise both
+    daemon and UI code paths in one interpreter) and the production split
+    (daemon process writes, UI process reads) on equal footing, every
+    in-process open is read-write. The asyncio.Lock + threading.Lock around
+    writes still serializes them; DuckDB MVCC handles concurrent reads.
+
+    The flag stays in the API for forward-compatibility and to express intent
+    at call sites.
     """
+    _ = read_only  # accepted, currently unused
     path = db_path()
     _ensure_db_exists(path)
-
-    if read_only:
-        conn = duckdb.connect(str(path), read_only=True)
-        try:
-            yield conn
-        finally:
-            conn.close()
-        return
-
     with _write_lock:
         conn = duckdb.connect(str(path), read_only=False)
         try:
@@ -112,18 +111,11 @@ def with_connection(*, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConne
 
 @contextlib.asynccontextmanager
 async def with_async_connection(*, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConnection]:
-    """Async equivalent for the daemon. Uses an asyncio.Lock for writes."""
+    """Async equivalent for the daemon. See with_connection() for the
+    `read_only` flag semantics — it's currently a no-op for the same reason."""
+    _ = read_only
     path = db_path()
     _ensure_db_exists(path)
-
-    if read_only:
-        conn = duckdb.connect(str(path), read_only=True)
-        try:
-            yield conn
-        finally:
-            conn.close()
-        return
-
     async with get_async_write_lock():
         conn = duckdb.connect(str(path), read_only=False)
         try:

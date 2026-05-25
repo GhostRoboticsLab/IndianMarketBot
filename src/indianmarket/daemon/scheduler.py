@@ -92,11 +92,14 @@ def build_scheduler() -> AsyncIOScheduler:
 
 
 def list_jobs(scheduler: AsyncIOScheduler) -> list[dict]:
+    """Introspect job list. `next_run_time` only exists post-start, so we
+    accept its absence and report None instead of raising."""
     out = []
     for job in scheduler.get_jobs():
+        next_run = getattr(job, "next_run_time", None)
         out.append({
             "id": job.id,
-            "next_run": str(job.next_run_time) if job.next_run_time else None,
+            "next_run": str(next_run) if next_run else None,
             "trigger": str(job.trigger),
         })
     return out
