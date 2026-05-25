@@ -1,10 +1,28 @@
-"""Placeholder for `imbot` CLI. Real commands land in commit C08+."""
+"""`imbot` — Typer CLI entry point."""
 
 from __future__ import annotations
 
+import typer
+
+from .commands import db, dividend, fire, project, swing
+
+
+app = typer.Typer(
+    name="imbot",
+    help="IndianMarketBot — strategy core, daemon, and dashboard.",
+    no_args_is_help=True,
+    add_completion=False,
+)
+
+app.add_typer(fire.app, name="fire", help="Monthly F.I.R.E. allocation screener.")
+app.add_typer(dividend.app, name="dividend", help="High-yield dividend snowball screener.")
+app.add_typer(swing.app, name="swing", help="EOD swing-setup scanner.")
+app.add_typer(project.app, name="project", help="Forward F.I.R.E. projector.")
+app.add_typer(db.app, name="db", help="DuckDB store: init, inspect, migrate.")
+
 
 def main() -> int:
-    print("indianmarket CLI — coming online in C08. Try `imbot --help` after that commit.")
+    app()
     return 0
 
 
