@@ -2,29 +2,1053 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>{{ title }} — Live</title>
+  <title>{{ title }} · live</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>body{font-family:system-ui,sans-serif;background:#0e0f13;color:#dde}
-  body{padding:2rem;line-height:1.5}
-  h1{color:#f5d76e}a{color:#7cdfdf}</style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+  <script src="https://unpkg.com/htmx.org@2.0.3" defer></script>
+  <script src="https://unpkg.com/alpinejs@3.14.1" defer></script>
+
+  <style>
+    /* ---------- design tokens ---------------------------------------- */
+    :root {
+      --bg-0:        #07090d;
+      --bg-1:        #0d1118;
+      --bg-2:        #131822;
+      --bg-3:        #1a2030;
+      --line:        #1e2533;
+      --line-bright: #2b3346;
+      --grid:        #161c27;
+
+      --ink-0:       #e6e7ea;
+      --ink-1:       #adb1ba;
+      --ink-2:       #6c7180;
+      --ink-3:       #424857;
+
+      --gold:        #f5d76e;
+      --gold-dim:    #b89d3b;
+      --gold-glow:   rgba(245, 215, 110, 0.18);
+
+      --up:          #2bd99b;
+      --up-dim:      rgba(43, 217, 155, 0.10);
+      --down:        #ef4f4f;
+      --down-dim:    rgba(239, 79, 79, 0.10);
+      --cyan:        #69dbe0;
+      --amber:       #f0b338;
+      --magenta:     #c97cff;
+      --blue:        #5b8cff;
+
+      --sans:        'IBM Plex Sans Condensed', system-ui, sans-serif;
+      --mono:        'JetBrains Mono', ui-monospace, monospace;
+
+      --tap-pulse:   2.4s;
+    }
+
+    /* ---------- reset + base ----------------------------------------- */
+    *,*::before,*::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    html {
+      background:
+        radial-gradient(ellipse at top, #0e1320 0%, #07090d 60%);
+      color: var(--ink-0);
+      font-family: var(--sans);
+      font-size: 13.5px;
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100%;
+    }
+    body {
+      min-height: 100vh;
+      background-image:
+        linear-gradient(to bottom, rgba(255,255,255,0.012) 0, rgba(0,0,0,0) 100%),
+        repeating-linear-gradient(
+          to right, transparent 0 80px, rgba(255,255,255,0.012) 80px 81px),
+        repeating-linear-gradient(
+          to bottom, transparent 0 80px, rgba(255,255,255,0.012) 80px 81px);
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { color: var(--gold); }
+    button { font-family: inherit; cursor: pointer; }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .up   { color: var(--up); }
+    .down { color: var(--down); }
+    .dim  { color: var(--ink-2); }
+    .tiny { font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-2); }
+    .neg  { font-feature-settings: "tnum"; }
+
+    /* ---------- top header ------------------------------------------- */
+    header.imbot-top {
+      display: grid;
+      grid-template-columns: 280px 1fr 280px;
+      align-items: center;
+      gap: 1rem;
+      height: 52px;
+      padding: 0 18px;
+      background: linear-gradient(180deg, #11161f 0%, #0c1018 100%);
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-size: 0.85rem;
+    }
+    .brand .flag { font-size: 1.15rem; line-height: 1; }
+    .brand .name { color: var(--ink-0); }
+    .brand .name b { color: var(--gold); font-weight: 700; }
+    .brand .build {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: var(--ink-3);
+      letter-spacing: 0.1em;
+      padding: 1px 6px;
+      border: 1px solid var(--line);
+      margin-left: 4px;
+    }
+
+    .ticker-tape {
+      overflow: hidden;
+      position: relative;
+      height: 32px;
+      border: 1px solid var(--line);
+      background: var(--bg-1);
+    }
+    .ticker-tape::before,
+    .ticker-tape::after {
+      content: ""; position: absolute; top: 0; bottom: 0; width: 60px; z-index: 2;
+      pointer-events: none;
+    }
+    .ticker-tape::before { left: 0;  background: linear-gradient(to right, var(--bg-1) 0%, transparent 100%); }
+    .ticker-tape::after  { right: 0; background: linear-gradient(to left,  var(--bg-1) 0%, transparent 100%); }
+    .ticker-track {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.4rem;
+      padding: 0 1.4rem;
+      height: 100%;
+      white-space: nowrap;
+      animation: ticker-scroll 38s linear infinite;
+      will-change: transform;
+    }
+    .ticker-track:hover { animation-play-state: paused; }
+    .ticker-pair {
+      display: inline-flex; align-items: baseline; gap: 0.4rem;
+      font-family: var(--mono); font-size: 0.78rem;
+    }
+    .ticker-pair .label {
+      color: var(--ink-2); font-size: 0.68rem; letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .ticker-pair .val { color: var(--ink-0); font-weight: 600; }
+    .ticker-pair .arrow { font-size: 0.7rem; }
+    @keyframes ticker-scroll {
+      from { transform: translate3d(0, 0, 0); }
+      to   { transform: translate3d(-50%, 0, 0); }
+    }
+
+    .header-right {
+      display: flex; gap: 8px; justify-content: flex-end; align-items: center;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      border: 1px solid var(--line);
+      background: var(--bg-1);
+      color: var(--ink-1);
+    }
+    .pill .dot {
+      width: 7px; height: 7px;
+      background: var(--ink-3);
+      border-radius: 50%;
+    }
+    .pill.live .dot { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); animation: pulse var(--tap-pulse) ease-in-out infinite; }
+    .pill.live      { border-color: rgba(105,219,224,0.35); color: var(--cyan); }
+    .pill.stale .dot{ background: var(--amber); }
+    .pill.stale     { border-color: rgba(240,179,56,0.4); color: var(--amber); }
+    .pill.dead .dot { background: var(--down); }
+    .pill.dead      { border-color: rgba(239,79,79,0.4); color: var(--down); }
+    .pill.open  .dot{ background: var(--up); box-shadow: 0 0 8px rgba(43,217,155,0.6); }
+    .pill.open      { border-color: rgba(43,217,155,0.35); color: var(--up); }
+    .pill.closed .dot{ background: var(--ink-3); }
+    .pill.closed    { color: var(--ink-2); }
+    @keyframes pulse {
+      0%,100% { opacity: 1; transform: scale(1); }
+      50%     { opacity: 0.5; transform: scale(0.7); }
+    }
+
+    /* ---------- KPI strip ------------------------------------------- */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 1px;
+      background: var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .kpi {
+      padding: 14px 18px 12px;
+      background: var(--bg-1);
+      position: relative;
+      min-height: 88px;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .kpi::before {
+      content: "";
+      position: absolute; top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--gold-dim);
+      opacity: 0.32;
+    }
+    .kpi[data-tone="bull"]::before { background: var(--up); opacity: 1; }
+    .kpi[data-tone="bear"]::before { background: var(--down); opacity: 1; }
+    .kpi[data-tone="warn"]::before { background: var(--amber); opacity: 1; }
+    .kpi-label {
+      font-size: 0.66rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .kpi-label .ord {
+      color: var(--ink-3);
+      font-family: var(--mono);
+      letter-spacing: 0.08em;
+    }
+    .kpi-value {
+      font-family: var(--mono);
+      font-size: 1.55rem;
+      font-weight: 500;
+      color: var(--ink-0);
+      line-height: 1.1;
+      transition: color 0.6s ease-out;
+    }
+    .kpi-value.flash-up   { color: var(--up); }
+    .kpi-value.flash-down { color: var(--down); }
+    .kpi-sub {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--ink-2);
+    }
+
+    /* ---------- panels ---------------------------------------------- */
+    main.wrap {
+      padding: 14px;
+      display: grid;
+      gap: 14px;
+    }
+    .row {
+      display: grid;
+      gap: 14px;
+    }
+    .row.r-7-5 { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+    .row.r-1-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+
+    .panel {
+      background: var(--bg-1);
+      border: 1px solid var(--line);
+      position: relative;
+      display: flex; flex-direction: column;
+      min-height: 0;
+    }
+    .panel::before {
+      content: "";
+      position: absolute; left: 0; top: 32px; bottom: 0;
+      width: 2px; background: var(--gold); opacity: 0.55;
+    }
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px;
+      height: 32px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, #131927 0%, #0e1320 100%);
+    }
+    .panel-header .title {
+      font-size: 0.74rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--ink-0);
+      font-weight: 600;
+    }
+    .panel-header .title .ord {
+      color: var(--gold-dim);
+      font-family: var(--mono);
+      letter-spacing: 0.08em;
+      margin-right: 8px;
+    }
+    .panel-header .meta {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--ink-2);
+    }
+
+    /* chart containers */
+    .chart-host { width: 100%; height: 360px; padding: 6px 4px 10px; }
+    .chart-host.tall { height: 380px; }
+
+    /* ---------- tables ---------------------------------------------- */
+    table.imbot {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+    }
+    table.imbot th, table.imbot td {
+      padding: 7px 12px;
+      text-align: right;
+      border-bottom: 1px solid #11161f;
+      white-space: nowrap;
+    }
+    table.imbot th:first-child, table.imbot td:first-child {
+      text-align: left;
+    }
+    table.imbot thead th {
+      position: sticky; top: 0;
+      background: var(--bg-1);
+      color: var(--ink-2);
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-size: 0.66rem;
+      border-bottom: 1px solid var(--line);
+    }
+    table.imbot tbody tr:hover td { background: var(--bg-2); }
+    table.imbot tbody td.ticker {
+      color: var(--gold);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+    table.imbot tbody td.num {
+      color: var(--ink-0);
+      font-feature-settings: "tnum";
+    }
+    table.imbot tbody td.muted { color: var(--ink-2); }
+    table.imbot tbody td.empty { text-align: center; color: var(--ink-3); padding: 24px; font-style: italic; }
+    .scroll-y { overflow-y: auto; max-height: 320px; }
+
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      border: 1px solid currentColor;
+      background: transparent;
+    }
+    .badge.buy   { color: var(--up);   border-color: rgba(43,217,155,0.45);  background: var(--up-dim); }
+    .badge.sell  { color: var(--down); border-color: rgba(239,79,79,0.45);   background: var(--down-dim); }
+    .badge.hold  { color: var(--ink-2); }
+    .badge.alert { color: var(--amber); border-color: rgba(240,179,56,0.45); }
+
+    .pnl-cell {
+      font-family: var(--mono);
+      font-weight: 500;
+      padding: 2px 8px;
+      display: inline-block;
+      min-width: 64px;
+      text-align: right;
+    }
+    .pnl-cell[data-tone="up"]   { color: var(--up);   background: var(--up-dim); }
+    .pnl-cell[data-tone="down"] { color: var(--down); background: var(--down-dim); }
+    .pnl-cell[data-tone="flat"] { color: var(--ink-1); }
+
+    /* ---------- events log ----------------------------------------- */
+    .events-feed {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 4px 0;
+      overflow-y: auto;
+      max-height: 220px;
+    }
+    .events-feed .ev {
+      display: grid;
+      grid-template-columns: 92px 70px 110px 1fr;
+      gap: 14px;
+      padding: 5px 14px;
+      border-bottom: 1px solid #10151e;
+      transition: background 0.15s;
+    }
+    .events-feed .ev:hover { background: var(--bg-2); }
+    .events-feed .ev .ts { color: var(--ink-2); }
+    .events-feed .ev .src { color: var(--cyan); }
+    .events-feed .ev .msg { color: var(--ink-0); overflow: hidden; text-overflow: ellipsis; }
+    .ev-level {
+      font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase;
+      padding: 1px 6px; display: inline-block; text-align: center; border: 1px solid currentColor;
+    }
+    .ev-level.INFO    { color: var(--up); border-color: rgba(43,217,155,0.4); }
+    .ev-level.WARN    { color: var(--amber); border-color: rgba(240,179,56,0.4); }
+    .ev-level.ERROR   { color: var(--down); border-color: rgba(239,79,79,0.4); }
+    .ev-level.THOUGHT { color: var(--magenta); border-color: rgba(201,124,255,0.4); }
+
+    /* ---------- status bar ----------------------------------------- */
+    .statusbar {
+      display: flex; align-items: center; gap: 24px;
+      padding: 0 18px;
+      height: 26px;
+      background: #060810;
+      border-top: 1px solid var(--line);
+      font-family: var(--mono); font-size: 0.7rem;
+      color: var(--ink-2);
+      letter-spacing: 0.06em;
+      position: sticky; bottom: 0;
+    }
+    .statusbar .seg { display: inline-flex; gap: 6px; align-items: center; }
+    .statusbar .seg .key { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.62rem; }
+    .statusbar .seg .val { color: var(--ink-1); }
+    .statusbar .right { margin-left: auto; }
+
+    /* ---------- regime tag (used in KPI value cell) ----------------- */
+    .regime-tag {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--mono);
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+    }
+    .regime-tag.bull { color: var(--up); }
+    .regime-tag.bear { color: var(--down); }
+    .regime-tag.unknown { color: var(--ink-2); }
+
+    /* ---------- responsive ----------------------------------------- */
+    @media (max-width: 1100px) {
+      .row.r-7-5, .row.r-1-1 { grid-template-columns: 1fr; }
+      .kpi-strip { grid-template-columns: repeat(3, 1fr); }
+      .kpi { min-height: 76px; }
+      .kpi-value { font-size: 1.3rem; }
+    }
+    @media (max-width: 700px) {
+      header.imbot-top {
+        grid-template-columns: 1fr;
+        height: auto; padding: 8px 14px; gap: 8px;
+      }
+      .header-right { justify-content: flex-start; }
+      .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+      .events-feed .ev { grid-template-columns: 70px 56px 1fr; }
+      .events-feed .ev .src { display: none; }
+      .chart-host { height: 280px; }
+    }
+
+    /* hide x-cloak elements until Alpine init */
+    [x-cloak] { display: none !important; }
+  </style>
 </head>
-<body>
-  <h1>🇮🇳 IndianMarketBot — live service</h1>
-  <p>REST + WebSocket are running. Full HTMX + Plotly dashboard lands in P5.</p>
-  <h3>Try these endpoints:</h3>
-  <ul>
-    <li><a href="/api/health">/api/health</a> — heartbeat</li>
-    <li><a href="/api/account">/api/account</a> — cash / equity / pnl</li>
-    <li><a href="/api/positions">/api/positions</a> — open paper positions</li>
-    <li><a href="/api/signals">/api/signals</a> — recent bot signals</li>
-    <li><a href="/api/equity">/api/equity</a> — equity curve</li>
-    <li><a href="/api/allocation">/api/allocation</a> — by sector</li>
-    <li><a href="/api/quotes">/api/quotes</a> — Nifty / FX / VIX</li>
-    <li><a href="/api/snapshot">/api/snapshot</a> — everything in one call</li>
-    <li><code>ws://&lt;host&gt;/live</code> — WebSocket push, 2s cadence</li>
-  </ul>
-  <p>Auth: set <code>IMBOT_AUTH_TOKEN</code> env var, then pass
-     <code>Authorization: Bearer &lt;token&gt;</code> on REST or
-     <code>?token=…</code> on WS.</p>
+
+<body
+  x-data="dashboard()"
+  x-init="boot()"
+>
+
+  <!-- ====================================================
+       TOP HEADER · brand · ticker tape · status
+       ==================================================== -->
+  <header class="imbot-top">
+    <div class="brand">
+      <span class="flag">🇮🇳</span>
+      <span class="name">indian<b>market</b>bot</span>
+      <span class="build">v0.1.0</span>
+    </div>
+
+    <div class="ticker-tape" aria-label="Live index tape">
+      <!-- doubled so the loop is seamless -->
+      <div class="ticker-track">
+        <template x-for="t in tape.concat(tape)" :key="t.k + '|' + Math.random()">
+          <span class="ticker-pair">
+            <span class="label" x-text="t.label"></span>
+            <span class="val mono" x-text="t.val"></span>
+            <span class="arrow" :class="t.dir > 0 ? 'up' : t.dir < 0 ? 'down' : 'dim'"
+                  x-text="t.dir > 0 ? '▲' : t.dir < 0 ? '▼' : '·'"></span>
+          </span>
+        </template>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <span class="pill" :class="liveClass">
+        <span class="dot"></span>
+        <span x-text="liveLabel"></span>
+      </span>
+      <span class="pill" :class="nseOpen ? 'open' : 'closed'">
+        <span class="dot"></span>
+        <span x-text="nseOpen ? 'NSE OPEN' : 'NSE CLOSED'"></span>
+      </span>
+    </div>
+  </header>
+
+  <!-- ====================================================
+       KPI STRIP — 6 tiles
+       ==================================================== -->
+  <section class="kpi-strip">
+    <div class="kpi" data-tone="">
+      <div class="kpi-label"><span>Total Equity</span><span class="ord">01</span></div>
+      <div>
+        <div class="kpi-value mono" :class="flashClass.total" x-text="fmtINR(account.total)">₹—</div>
+        <div class="kpi-sub" x-text="`since deploy · €${fmtNumber((account.total||0) / (account.fx_eur_inr||90), 2)}`"></div>
+      </div>
+    </div>
+    <div class="kpi" data-tone="">
+      <div class="kpi-label"><span>Cash Reserve</span><span class="ord">02</span></div>
+      <div>
+        <div class="kpi-value mono" x-text="fmtINR(account.cash)">₹—</div>
+        <div class="kpi-sub">deployable</div>
+      </div>
+    </div>
+    <div class="kpi" :data-tone="(account.pnl_pct ?? 0) >= 0 ? 'bull' : 'bear'">
+      <div class="kpi-label"><span>Unrealised P&amp;L</span><span class="ord">03</span></div>
+      <div>
+        <div class="kpi-value mono"
+             :class="(account.pnl_pct ?? 0) >= 0 ? 'up' : 'down'"
+             x-text="fmtPct(account.pnl_pct)">—</div>
+        <div class="kpi-sub" x-text="`₹${fmtNumber(account.total - account.invested, 0)}`"></div>
+      </div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label"><span>Open Positions</span><span class="ord">04</span></div>
+      <div>
+        <div class="kpi-value mono" x-text="account.open_positions ?? 0"></div>
+        <div class="kpi-sub">of 10 max</div>
+      </div>
+    </div>
+    <div class="kpi" :data-tone="regime.regime === 'bull' ? 'bull' : regime.regime === 'bear' ? 'bear' : ''">
+      <div class="kpi-label"><span>Market Regime</span><span class="ord">05</span></div>
+      <div>
+        <div class="regime-tag"
+             :class="regime.regime || 'unknown'"
+             x-text="(regime.regime || 'unknown').toUpperCase()"></div>
+        <div class="kpi-sub">Nifty vs 200-DMA</div>
+      </div>
+    </div>
+    <div class="kpi" :data-tone="(regime.breadth_pct ?? 0) >= 0.4 ? 'bull' : 'warn'">
+      <div class="kpi-label"><span>Breadth</span><span class="ord">06</span></div>
+      <div>
+        <div class="kpi-value mono"
+             x-text="regime.breadth_pct != null ? (regime.breadth_pct * 100).toFixed(0) + '%' : '—'"></div>
+        <div class="kpi-sub">universe &gt; 50-DMA</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================
+       MAIN GRID
+       ==================================================== -->
+  <main class="wrap">
+
+    <!-- Equity + allocation -->
+    <section class="row r-7-5">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="title"><span class="ord">[01]</span>Equity · Drawdown · Trade Markers</div>
+          <div class="meta" x-text="`${equity.length} ticks · ${trades.length} trades`"></div>
+        </div>
+        <div id="equityChart" class="chart-host tall"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="title"><span class="ord">[02]</span>Allocation</div>
+          <div class="meta" x-text="`₹${fmtNumber(allocTotal, 0)} total`"></div>
+        </div>
+        <div id="allocChart" class="chart-host tall"></div>
+      </div>
+    </section>
+
+    <!-- Positions + signals -->
+    <section class="row r-1-1">
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="title"><span class="ord">[03]</span>Live Positions</div>
+          <div class="meta" x-text="`${positions.length} open`"></div>
+        </div>
+        <div class="scroll-y">
+          <table class="imbot">
+            <thead>
+              <tr>
+                <th>Ticker</th><th>Qty</th><th>Entry</th><th>Last</th>
+                <th>Stop</th><th>Days</th><th>P&amp;L %</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-if="positions.length === 0">
+                <tr><td colspan="7" class="empty">no open positions · daemon will populate</td></tr>
+              </template>
+              <template x-for="p in positions" :key="p.ticker">
+                <tr>
+                  <td class="ticker" x-text="(p.ticker||'').replace('.NS','')"></td>
+                  <td class="num" x-text="p.qty"></td>
+                  <td class="num" x-text="'₹'+fmtNumber(p.entry, 2)"></td>
+                  <td class="num" x-text="p.last != null ? '₹'+fmtNumber(p.last, 2) : '—'"></td>
+                  <td class="num muted" x-text="'₹'+fmtNumber(p.stop, 2)"></td>
+                  <td class="num muted" x-text="p.days"></td>
+                  <td>
+                    <span class="pnl-cell"
+                          :data-tone="p.pnl_pct == null ? 'flat' : p.pnl_pct >= 0 ? 'up' : 'down'"
+                          x-text="p.pnl_pct == null ? '—' : (p.pnl_pct >= 0 ? '+' : '') + p.pnl_pct.toFixed(2) + '%'"></span>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="title"><span class="ord">[04]</span>Signals Today</div>
+          <div class="meta" x-text="`${signals.length} recent`"></div>
+        </div>
+        <div class="scroll-y">
+          <table class="imbot">
+            <thead>
+              <tr>
+                <th>Time</th><th>Bot</th><th>Action</th>
+                <th>Ticker</th><th>Score</th><th>Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-if="signals.length === 0">
+                <tr><td colspan="6" class="empty">no signals yet · waiting on daemon</td></tr>
+              </template>
+              <template x-for="(s, idx) in signals" :key="(s.ts||'')+'-'+idx">
+                <tr>
+                  <td x-text="fmtTime(s.ts)"></td>
+                  <td class="muted" x-text="(s.bot||'').toUpperCase()"></td>
+                  <td>
+                    <span class="badge" :class="(s.action||'hold').toLowerCase()"
+                          x-text="s.action||'—'"></span>
+                  </td>
+                  <td class="ticker" x-text="(s.ticker||'—').replace('.NS','')"></td>
+                  <td class="num" x-text="s.score != null ? s.score.toFixed(1) : '—'"></td>
+                  <td class="num" x-text="s.price != null ? '₹'+fmtNumber(s.price, 2) : '—'"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Events log -->
+    <section>
+      <div class="panel">
+        <div class="panel-header">
+          <div class="title"><span class="ord">[05]</span>Events Stream</div>
+          <div class="meta">live tail</div>
+        </div>
+        <div class="events-feed" id="eventsFeed">
+          <template x-if="events.length === 0">
+            <div class="ev"><div class="ts dim">--:--:--</div><div></div><div></div>
+              <div class="msg dim">no events yet · waiting on daemon</div></div>
+          </template>
+          <template x-for="(e, idx) in events" :key="(e.ts||'')+'-'+idx">
+            <div class="ev">
+              <span class="ts" x-text="fmtTimeFull(e.ts)"></span>
+              <span><span class="ev-level" :class="e.level||'INFO'" x-text="e.level||'INFO'"></span></span>
+              <span class="src" x-text="e.source||''"></span>
+              <span class="msg" x-text="e.message||''"></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ====================================================
+       BOTTOM STATUS BAR
+       ==================================================== -->
+  <footer class="statusbar">
+    <span class="seg"><span class="key">WS</span><span class="val" :class="wsClass" x-text="wsLabel"></span></span>
+    <span class="seg"><span class="key">Last Tick</span><span class="val" x-text="lastTickStr"></span></span>
+    <span class="seg"><span class="key">Server TS</span><span class="val" x-text="serverTs || '—'"></span></span>
+    <span class="seg"><span class="key">FX EUR→INR</span><span class="val" x-text="account.fx_eur_inr ? fmtNumber(account.fx_eur_inr, 2) : '—'"></span></span>
+    <span class="seg right"><span class="key">Auth</span><span class="val" x-text="authMode"></span></span>
+  </footer>
+
+  <!-- ====================================================
+       SCRIPT · Alpine state + WebSocket + Plotly
+       ==================================================== -->
+  <script>
+    // ---------- helpers ----------
+    const INR_FMT = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
+    const INR_FMT_2 = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2, minimumFractionDigits: 2});
+    function fmtNumber(v, dp) {
+      if (v == null || isNaN(v)) return '—';
+      return dp === 0 ? INR_FMT.format(v) : new Intl.NumberFormat('en-IN', {maximumFractionDigits: dp, minimumFractionDigits: dp}).format(v);
+    }
+    function fmtINR(v) {
+      if (v == null || isNaN(v)) return '₹—';
+      return '₹' + INR_FMT.format(v);
+    }
+    function fmtPct(v) {
+      if (v == null || isNaN(v)) return '—';
+      const sign = v >= 0 ? '+' : '';
+      return sign + v.toFixed(2) + '%';
+    }
+    function fmtTime(ts) {
+      if (!ts) return '—';
+      try {
+        const d = new Date(ts);
+        return d.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false});
+      } catch { return ts; }
+    }
+    function fmtTimeFull(ts) {
+      if (!ts) return '--:--:--';
+      try {
+        const d = new Date(ts);
+        return d.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false});
+      } catch { return ts; }
+    }
+
+    // ---------- Plotly theme ----------
+    const PLT_FONT = 'JetBrains Mono, ui-monospace, monospace';
+    const PLT_LABEL = 'IBM Plex Sans Condensed, sans-serif';
+    const PLT_THEME = {
+      paper_bgcolor: 'rgba(0,0,0,0)',
+      plot_bgcolor:  'rgba(0,0,0,0)',
+      font: { family: PLT_FONT, color: '#adb1ba', size: 11 },
+      margin: { t: 14, l: 56, r: 56, b: 32 },
+      hoverlabel: {
+        bgcolor: '#0d1118', bordercolor: '#2b3346',
+        font: { family: PLT_FONT, color: '#e6e7ea', size: 11 }
+      },
+    };
+    const AXIS_STYLE = {
+      gridcolor: '#161c27', zerolinecolor: '#1e2533', linecolor: '#1e2533',
+      tickcolor: '#1e2533', tickfont: { color: '#6c7180', size: 10 },
+    };
+
+    function dashboard() {
+      return {
+        // state
+        account: { cash: 0, invested: 0, total: 0, open_positions: 0, pnl_pct: 0, fx_eur_inr: null },
+        positions: [],
+        allocation: {},
+        signals: [],
+        events: [],
+        equity: [],
+        drawdown: [],
+        trades: [],
+        quotes: {},
+        regime: { regime: 'unknown', breadth_pct: null, last_scan_ts: null },
+        serverTs: null,
+
+        // live status
+        ws: null,
+        wsState: 'connecting',
+        wsRetries: 0,
+        lastTick: 0,
+        lastTickStr: '—',
+        tickerHand: null,
+        flashClass: { total: '' },
+        _prevTotal: 0,
+
+        // computed-ish
+        get tape() {
+          // Build the ticker tape rows. We snapshot quotes into a stable
+          // array so Alpine renders deterministically.
+          const q = this.quotes || {};
+          const map = [
+            ['Nifty50',   'Nifty 50',   v => INR_FMT.format(v)],
+            ['BankNifty', 'BankNifty',  v => INR_FMT.format(v)],
+            ['EURINR',    'EUR/INR',    v => v.toFixed(2)],
+            ['USDINR',    'USD/INR',    v => v.toFixed(2)],
+            ['VIX',       'India VIX',  v => v.toFixed(2)],
+          ];
+          const prev = this._prevTape || {};
+          const tape = map.map(([k, label, fmt]) => {
+            const v = q[k];
+            const p = prev[k];
+            const dir = (v != null && p != null) ? Math.sign(v - p) : 0;
+            return { k, label, val: v == null ? '—' : fmt(v), dir };
+          });
+          this._prevTape = Object.fromEntries(map.map(([k]) => [k, q[k]]));
+          return tape;
+        },
+
+        get allocTotal() {
+          return Object.values(this.allocation || {}).reduce((a, b) => a + (b||0), 0);
+        },
+
+        get nseOpen() {
+          // Best-effort: derive from quote freshness + IST hours. Server
+          // hasn't sent us an explicit flag; we approximate from local clock.
+          const now = new Date();
+          const istHr = (now.getUTCHours() + 5);
+          const istMin = now.getUTCMinutes() + 30;
+          const minutes = (istHr * 60 + istMin) % (24 * 60);
+          const dow = (now.getUTCDay() + (now.getUTCHours() + 5 >= 24 ? 1 : 0)) % 7;
+          if (dow === 0 || dow === 6) return false;
+          return minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30;
+        },
+
+        get liveClass() {
+          if (this.wsState === 'open') return 'pill live';
+          if (this.wsState === 'reconnecting') return 'pill stale';
+          return 'pill dead';
+        },
+        get liveLabel() {
+          if (this.wsState === 'open') return 'LIVE';
+          if (this.wsState === 'reconnecting') return 'RECONNECT';
+          return 'OFFLINE';
+        },
+        get wsClass() {
+          return { 'up': this.wsState === 'open',
+                   'down': this.wsState === 'closed',
+                   'dim': this.wsState !== 'open' };
+        },
+        get wsLabel() {
+          return this.wsState.toUpperCase();
+        },
+        get authMode() {
+          // Cosmetic — if there's a `?token=...` in URL we surface it.
+          const t = new URLSearchParams(location.search).get('token');
+          return t ? 'BEARER ✓' : 'OPEN';
+        },
+
+        // ------------------------------------------------------------
+        boot() {
+          // Initialise empty charts first (Plotly will react() into them).
+          this.initEquityChart();
+          this.initAllocChart();
+
+          this.connectWS();
+          this.tickerHand = setInterval(() => this.updateLastTick(), 1000);
+        },
+
+        connectWS() {
+          const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+          const token = new URLSearchParams(location.search).get('token');
+          const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+          const url = `${proto}//${location.host}/live${qs}`;
+          this.wsState = this.wsRetries > 0 ? 'reconnecting' : 'connecting';
+
+          let ws;
+          try { ws = new WebSocket(url); }
+          catch (e) { this.scheduleReconnect(); return; }
+
+          ws.onopen = () => {
+            this.wsState = 'open';
+            this.wsRetries = 0;
+          };
+          ws.onmessage = (ev) => {
+            try {
+              const snap = JSON.parse(ev.data);
+              this.applySnapshot(snap);
+              this.lastTick = Date.now();
+            } catch (e) { console.warn('snapshot parse:', e); }
+          };
+          ws.onclose = () => {
+            this.wsState = 'closed';
+            this.scheduleReconnect();
+          };
+          ws.onerror = () => { /* close will follow */ };
+          this.ws = ws;
+        },
+
+        scheduleReconnect() {
+          const delay = Math.min(15_000, 500 * Math.pow(2, this.wsRetries));
+          this.wsRetries += 1;
+          setTimeout(() => this.connectWS(), delay);
+        },
+
+        updateLastTick() {
+          if (!this.lastTick) { this.lastTickStr = '—'; return; }
+          const ms = Date.now() - this.lastTick;
+          if (ms < 2000) this.lastTickStr = 'just now';
+          else if (ms < 60_000) this.lastTickStr = `${Math.floor(ms/1000)}s ago`;
+          else this.lastTickStr = `${Math.floor(ms/60_000)}m ago`;
+        },
+
+        applySnapshot(snap) {
+          if (!snap) return;
+          // Flash KPI when total moves
+          const prev = this._prevTotal || (snap.account ? snap.account.total : 0);
+          const next = snap.account ? snap.account.total : prev;
+          if (next > prev * 1.0001) {
+            this.flashClass.total = 'flash-up';
+            setTimeout(() => this.flashClass.total = '', 700);
+          } else if (next < prev * 0.9999) {
+            this.flashClass.total = 'flash-down';
+            setTimeout(() => this.flashClass.total = '', 700);
+          }
+          this._prevTotal = next;
+
+          this.account = snap.account || this.account;
+          this.positions = snap.positions || [];
+          this.allocation = snap.allocation || {};
+          this.signals = snap.signals || [];
+          this.events = snap.events || [];
+          this.equity = snap.equity || [];
+          this.drawdown = snap.drawdown || [];
+          this.trades = snap.trades || [];
+          this.quotes = snap.quotes || {};
+          this.regime = snap.regime || this.regime;
+          this.serverTs = snap.ts ? fmtTimeFull(snap.ts) : null;
+
+          this.renderEquity();
+          this.renderAllocation();
+        },
+
+        // ----------------- charts ---------------------
+        initEquityChart() {
+          const layout = {
+            ...PLT_THEME,
+            showlegend: false,
+            xaxis:  { ...AXIS_STYLE, type: 'date', showspikes: true,
+                      spikecolor: 'rgba(245,215,110,0.3)', spikethickness: 1,
+                      spikemode: 'across', spikesnap: 'cursor' },
+            yaxis:  { ...AXIS_STYLE, title: { text: 'EQUITY ₹', font: { color: '#6c7180', size: 9, family: PLT_LABEL } },
+                      side: 'left', tickformat: ',d' },
+            yaxis2: { ...AXIS_STYLE, title: { text: 'DD %', font: { color: '#6c7180', size: 9, family: PLT_LABEL } },
+                      side: 'right', overlaying: 'y', range: [-40, 5],
+                      ticksuffix: '%', tickformat: '.1f', zeroline: false },
+            hovermode: 'x unified',
+            shapes: [],
+          };
+          Plotly.newPlot('equityChart', [], layout, {
+            displayModeBar: false, responsive: true, scrollZoom: false,
+          });
+        },
+
+        renderEquity() {
+          const x_eq  = this.equity.map(r => r.ts);
+          const y_eq  = this.equity.map(r => r.total);
+          const x_dd  = this.drawdown.map(r => r.ts);
+          const y_dd  = this.drawdown.map(r => r.drawdown_pct);
+
+          // Trade markers split by win/loss
+          const wins  = this.trades.filter(t => (t.pnl_pct ?? 0) >= 0);
+          const losses = this.trades.filter(t => (t.pnl_pct ?? 0) < 0);
+
+          // Build a TS→equity lookup so markers sit ON the curve
+          const lookup = new Map(this.equity.map(r => [r.ts, r.total]));
+          const nearest = (ts) => {
+            if (lookup.has(ts)) return lookup.get(ts);
+            // simple nearest neighbour by string compare; data is sparse
+            if (this.equity.length === 0) return null;
+            // assume equity sorted asc
+            let lo = 0, hi = this.equity.length - 1, best = this.equity[hi].total;
+            const target = new Date(ts).valueOf();
+            while (lo <= hi) {
+              const mid = (lo + hi) >> 1;
+              const v = new Date(this.equity[mid].ts).valueOf();
+              if (v < target) lo = mid + 1; else { best = this.equity[mid].total; hi = mid - 1; }
+            }
+            return best;
+          };
+
+          const traces = [
+            { x: x_dd, y: y_dd, yaxis: 'y2', type: 'scatter', mode: 'lines',
+              name: 'Drawdown %',
+              line: { color: 'rgba(239,79,79,0.55)', width: 1, shape: 'spline' },
+              fill: 'tozeroy', fillcolor: 'rgba(239,79,79,0.10)',
+              hovertemplate: '<b>DD</b> %{y:.2f}%<extra></extra>' },
+
+            { x: x_eq, y: y_eq, type: 'scatter', mode: 'lines',
+              name: 'Equity',
+              line: { color: '#f5d76e', width: 1.6, shape: 'spline' },
+              fill: 'tozeroy', fillcolor: 'rgba(245,215,110,0.06)',
+              hovertemplate: '<b>₹%{y:,.0f}</b><br>%{x|%d %b %H:%M}<extra></extra>' },
+
+            { x: wins.map(t => t.ts), y: wins.map(t => nearest(t.ts)),
+              type: 'scatter', mode: 'markers', name: 'Wins',
+              marker: { symbol: 'triangle-up', size: 12, color: '#2bd99b',
+                        line: { color: '#0d1118', width: 1 } },
+              text: wins.map(t => `${(t.ticker||'').replace('.NS','')} ${(t.pnl_pct>=0?'+':'')+t.pnl_pct.toFixed(2)}%`),
+              hovertemplate: '<b>%{text}</b><br>%{x|%d %b %H:%M}<extra></extra>' },
+
+            { x: losses.map(t => t.ts), y: losses.map(t => nearest(t.ts)),
+              type: 'scatter', mode: 'markers', name: 'Losses',
+              marker: { symbol: 'triangle-down', size: 12, color: '#ef4f4f',
+                        line: { color: '#0d1118', width: 1 } },
+              text: losses.map(t => `${(t.ticker||'').replace('.NS','')} ${t.pnl_pct.toFixed(2)}%`),
+              hovertemplate: '<b>%{text}</b><br>%{x|%d %b %H:%M}<extra></extra>' },
+          ];
+
+          Plotly.react('equityChart', traces, document.getElementById('equityChart').layout, {
+            displayModeBar: false, responsive: true,
+          });
+        },
+
+        initAllocChart() {
+          Plotly.newPlot('allocChart', [], {
+            ...PLT_THEME,
+            margin: { t: 8, l: 8, r: 8, b: 8 },
+            showlegend: true,
+            legend: {
+              x: 1.02, y: 0.5, xanchor: 'left', yanchor: 'middle',
+              font: { color: '#adb1ba', size: 10, family: PLT_LABEL },
+              bgcolor: 'rgba(0,0,0,0)',
+            },
+          }, { displayModeBar: false, responsive: true });
+        },
+
+        renderAllocation() {
+          const a = this.allocation || {};
+          const entries = Object.entries(a).filter(([_, v]) => v > 0);
+          entries.sort((a, b) => {
+            // Cash always last for visual stability
+            if (a[0] === 'Cash') return 1;
+            if (b[0] === 'Cash') return -1;
+            return b[1] - a[1];
+          });
+
+          const labels = entries.map(e => e[0]);
+          const values = entries.map(e => e[1]);
+
+          const palette = {
+            Cash: '#3a4252',
+            Banking: '#5b8cff', IT: '#69dbe0', Finance: '#8ba6ff',
+            FMCG: '#f5d76e', Auto: '#f0b338', Pharma: '#c97cff',
+            Metals: '#9ca3af', Energy: '#ef4f4f', Utilities: '#fb923c',
+            Cement: '#a3a3a3', CapGoods: '#34d399', Discretionary: '#fb7185',
+            Telecom: '#22d3ee', Realty: '#84cc16', Chemicals: '#06b6d4',
+            Transport: '#a78bfa', Diversified: '#fbbf24',
+            'ETF-Core': '#2bd99b', ConsumerGoods: '#f87171',
+            Unclassified: '#6c7180',
+          };
+          const colors = labels.map(l => palette[l] || '#525866');
+
+          const trace = [{
+            type: 'pie', labels, values,
+            hole: 0.62, sort: false, direction: 'clockwise',
+            marker: { colors, line: { color: '#07090d', width: 2 } },
+            textinfo: 'none',
+            hovertemplate: '<b>%{label}</b><br>₹%{value:,.0f}<br>%{percent}<extra></extra>',
+          }];
+
+          // Add a centre annotation showing total
+          const layout = document.getElementById('allocChart').layout || {};
+          const total = values.reduce((a, b) => a + b, 0);
+          layout.annotations = [{
+            x: 0.5, y: 0.5, xref: 'paper', yref: 'paper', showarrow: false,
+            text: `<b style="color:#f5d76e">₹${INR_FMT.format(total)}</b><br>` +
+                  `<span style="color:#6c7180;font-size:0.78em;letter-spacing:0.16em">TOTAL</span>`,
+            font: { family: PLT_FONT, size: 14, color: '#e6e7ea' },
+            align: 'center',
+          }];
+
+          Plotly.react('allocChart', trace, layout, { displayModeBar: false, responsive: true });
+        },
+      };
+    }
+  </script>
+
 </body>
 </html>

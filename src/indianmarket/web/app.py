@@ -104,7 +104,17 @@ def build_app() -> FastAPI:
         lifespan=_lifespan,
     )
 
-    templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
+    # Build a Jinja2 Environment with cache disabled — works around a Python
+    # 3.14 quirk where the cache key (a tuple containing the globals dict) is
+    # unhashable. Starlette doesn't expose cache_size on Jinja2Templates so we
+    # construct the env ourselves.
+    import jinja2
+    env = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(str(TEMPLATE_DIR)),
+        autoescape=jinja2.select_autoescape(["html", "xml"]),
+        cache_size=0,
+    )
+    templates = Jinja2Templates(env=env)
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -191,8 +201,9 @@ def build_app() -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request):
+        # New Starlette signature: (request, name, context, ...)
         return templates.TemplateResponse(
-            "index.html", {"request": request, "title": "IndianMarketBot"},
+            request, "index.html", {"title": "IndianMarketBot"},
         )
 
     return app
