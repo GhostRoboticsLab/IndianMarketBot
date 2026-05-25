@@ -99,6 +99,10 @@ def swing(
     years: int = typer.Option(2, "--years", "-y"),
     capital: float = typer.Option(1_000_000.0, "--capital", "-c",
                                   help="Starting capital in INR"),
+    walk_forward: int = typer.Option(
+        0, "--walk-forward", "-w",
+        help="Run N non-overlapping windows for out-of-sample evaluation",
+    ),
 ) -> None:
     """Run the swing V4.0 backtest (Route 3 / paper trader logic)."""
     banner(
@@ -116,6 +120,43 @@ def swing(
     nifty = prices.pop(NIFTY_INDEX)
 
     cfg = SwingBacktestConfig(years=years, initial_capital=capital)
+
+    # Walk-forward mode: run N non-overlapping windows + aggregate
+    if walk_forward > 1:
+        from ...core.backtest import run_walkforward_swing
+        windows = run_walkforward_swing(
+            prices, nifty, list(FNO_UNIVERSE), cfg, n_windows=walk_forward,
+        )
+        wf_table = make_table(
+            f"Walk-forward swing ({walk_forward} windows)",
+            [("Window", "cyan"), ("Period", "dim"), ("ROI %", "bold green"),
+             ("Trades", "white"), ("Win %", "yellow"), ("Max DD %", "bold red")],
+        )
+        positive_windows = 0
+        rois = []
+        for i, (start, end, r) in enumerate(windows, 1):
+            total = r.wins + r.losses
+            win_rate = (r.wins / total * 100) if total else 0.0
+            rois.append(r.roi_pct)
+            if r.roi_pct > 0: positive_windows += 1
+            wf_table.add_row(
+                f"#{i}", f"{start.strftime('%Y-%m')} → {end.strftime('%Y-%m')}",
+                f"[bold {'green' if r.roi_pct >= 0 else 'red'}]{r.roi_pct:.2f}%[/]",
+                str(total), f"{win_rate:.1f}%", f"-{r.max_drawdown_pct:.2f}%",
+            )
+        console.print(wf_table)
+        mean_roi = sum(rois) / len(rois) if rois else 0.0
+        worst = min(rois) if rois else 0.0
+        info_panel(
+            f"Mean ROI across windows: [bold]{mean_roi:.2f}%[/]\n"
+            f"Worst window: [bold red]{worst:.2f}%[/]\n"
+            f"Positive windows: [bold]{positive_windows}/{len(windows)}[/]\n\n"
+            "A strategy that is positive in 4-of-5 windows is far more "
+            "trustworthy than one that only works on a single lucky run.",
+            title="[bold gold1]Out-of-sample summary[/bold gold1]", border="gold1",
+        )
+        return
+
     result = run_swing_backtest(
         prices=prices, nifty=nifty, universe=list(FNO_UNIVERSE), cfg=cfg,
     )

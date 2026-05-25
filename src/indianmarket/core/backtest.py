@@ -498,3 +498,67 @@ def _empty_backtest_result(invested: float) -> BacktestResult:
         wins=0, losses=0,
         trades=[],
     )
+
+
+# ---------------------------------------------------------------------------
+# Walk-forward / out-of-sample evaluation
+# ---------------------------------------------------------------------------
+
+def run_walkforward_swing(
+    prices: Mapping[str, pd.DataFrame],
+    nifty: pd.DataFrame,
+    universe: list[str],
+    cfg: SwingBacktestConfig,
+    *,
+    n_windows: int = 5,
+) -> list[tuple[pd.Timestamp, pd.Timestamp, BacktestResult]]:
+    """Split history into N consecutive equal windows, run the backtest on each.
+
+    Returns one (window_start, window_end, BacktestResult) tuple per window.
+    A strategy that posts +ROI in 4-of-5 windows is far more trustworthy than
+    one that posts +ROI on the full window only because of one massive trade.
+
+    Each window gets the same initial_capital — they're independent samples,
+    not a compounding sequence. To inspect strategy stability across regimes
+    rather than compounded performance.
+    """
+    if n_windows < 1:
+        raise ValueError("n_windows must be >= 1")
+
+    end_date = nifty.index.max()
+    full_start = end_date - pd.DateOffset(years=cfg.years)
+    full_index = nifty.index[nifty.index >= full_start]
+    if full_index.empty:
+        return []
+
+    total_days = len(full_index)
+    window_size = total_days // n_windows
+    if window_size < 30:
+        # not enough data per window — fall back to one full run
+        return [(full_index[0], full_index[-1],
+                 run_swing_backtest(prices, nifty, universe, cfg))]
+
+    out = []
+    for i in range(n_windows):
+        win_start = full_index[i * window_size]
+        win_end = full_index[(i + 1) * window_size - 1] if i < n_windows - 1 else full_index[-1]
+
+        # Slice every ticker's history to the window (keep 1y buffer before for indicators)
+        buffer_start = win_start - pd.DateOffset(years=1)
+        sliced_prices = {
+            t: df.loc[buffer_start:win_end]
+            for t, df in prices.items()
+            if not df.empty
+        }
+        sliced_nifty = nifty.loc[buffer_start:win_end]
+
+        # Adjust cfg.years for this window so run_swing_backtest's date math works
+        window_years = max(1, int((win_end - win_start).days / 365.25))
+        win_cfg = type(cfg)(**{**cfg.__dict__, "years": window_years})
+
+        result = run_swing_backtest(
+            sliced_prices, sliced_nifty, universe, win_cfg,
+        )
+        out.append((win_start, win_end, result))
+
+    return out
