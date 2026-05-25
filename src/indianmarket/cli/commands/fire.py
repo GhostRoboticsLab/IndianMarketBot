@@ -64,11 +64,14 @@ def main(
     ])
     core_per_asset = alloc.core_inr / len(SAFE_CORE_ETFS)
     core_spent = 0.0
+    import math
     for tk in SAFE_CORE_ETFS:
         hist = cache.cached_history(tk, period="1mo")
         if hist is None or hist.empty:
             continue
         price = float(hist["Close"].iloc[-1])
+        if math.isnan(price) or price <= 0:
+            continue
         qty = int(core_per_asset // price)
         cost = qty * price
         core_spent += cost
@@ -87,6 +90,10 @@ def main(
         hist = cache.cached_history(tk, period="1y")
         if hist is None or hist.empty:
             continue
+        # Drop any NaN-priced rows that Yahoo sometimes returns
+        hist = hist.dropna(subset=["Close"])
+        if hist.empty:
+            continue
         hist.name = tk
         momentum_results.append(momentum_score(hist))
 
@@ -99,6 +106,8 @@ def main(
     if top:
         per_alpha = alloc.alpha_inr / len(top)
         for r in top:
+            if math.isnan(r.price) or r.price <= 0:
+                continue
             qty = int(per_alpha // r.price)
             cost = qty * r.price
             alpha_spent += cost

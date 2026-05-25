@@ -47,6 +47,7 @@ def main(
 
     total_spent = 0.0
 
+    import math
     # --- Core: equal-weight ---
     per_core = core_budget / len(DIVIDEND_CORE)
     for tk in DIVIDEND_CORE:
@@ -55,6 +56,8 @@ def main(
         if not info or hist is None or hist.empty:
             continue
         price = float(hist["Close"].iloc[-1])
+        if math.isnan(price) or price <= 0:
+            continue
         qty = int(per_core // price)
         if qty <= 0:
             continue
@@ -80,6 +83,8 @@ def main(
         if not info or hist is None or hist.empty:
             continue
         price = float(hist["Close"].iloc[-1])
+        if math.isnan(price) or price <= 0:
+            continue
         s = score_dividend(info, price, ticker=tk)
         if s.passed:
             scored.append((s, price))
@@ -90,6 +95,8 @@ def main(
     if top:
         per_sat = sat_budget / len(top)
         for s, price in top:
+            if math.isnan(price) or price <= 0:
+                continue
             qty = int(per_sat // price)
             if qty <= 0:
                 continue

@@ -60,6 +60,19 @@ def _fault_inject() -> str | None:
 # Sync wrappers (for CLI; no event loop required)
 # ---------------------------------------------------------------------------
 
+def _clean_history(df: pd.DataFrame | None) -> pd.DataFrame | None:
+    """Drop trailing NaN-Close rows that Yahoo emits for the in-progress bar.
+
+    Yahoo often returns today's row with NaN OHLC during open hours (the bar
+    hasn't been finalized). Without this, every `iloc[-1]` downstream gets a
+    NaN price and `int(qty // NaN)` blows up.
+    """
+    if df is None or df.empty:
+        return df
+    df = df.dropna(subset=["Close"])
+    return df if not df.empty else None
+
+
 def fetch_history_sync(
     ticker: str,
     *,
@@ -89,9 +102,7 @@ def fetch_history_sync(
                     df = tk.history(start=start, end=end)
                 else:
                     df = tk.history(period=period)
-            if df is None or df.empty:
-                return None
-            return df
+            return _clean_history(df)
         except Exception as e:
             last_err = e
             log.warning("yahoo fetch_history %s attempt %d failed: %s", ticker, attempt + 1, e)
@@ -177,9 +188,7 @@ async def fetch_history_async(
                 loop.run_in_executor(None, _do_fetch),
                 timeout=timeout_sec,
             )
-            if df is None or df.empty:
-                return None
-            return df
+            return _clean_history(df)
         except asyncio.TimeoutError as e:
             last_err = e
             log.warning("yahoo history %s timed out (attempt %d)", ticker, attempt + 1)
