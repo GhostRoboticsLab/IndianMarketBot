@@ -1,0 +1,44 @@
+# systemd unit for the imbot daemon.
+#
+# Drop in to `/etc/systemd/system/imbot.service` (system-wide) or
+# `~/.config/systemd/user/imbot.service` (user-scoped).
+#
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now imbot
+#   journalctl -u imbot -f
+#
+# Edit User/Group, WorkingDirectory, and the venv path to match your setup.
+
+[Unit]
+Description=IndianMarketBot daemon (price refresh + signals + paper trader)
+Documentation=https://github.com/GhostRoboticsLab/IndianMarketBot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/imbot
+Environment=IMBOT_HOME=/var/lib/imbot
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/pi/imbot/venv/bin/imbot-daemon
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# Resource limits — generous for a Pi 4
+MemoryHigh=512M
+MemoryMax=1G
+CPUQuota=80%
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/imbot
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
